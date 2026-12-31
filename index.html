@@ -538,6 +538,26 @@
         aspect-ratio: 6 / 5;
       }
     }
+
+    /* FIREWORKS BACKGROUND */
+    body {
+      isolation: isolate;
+    }
+
+    #fireworksCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Keep website content above fireworks */
+    body> :not(#fireworksCanvas) {
+      position: relative;
+      z-index: 1;
+    }
   </style>
 </head>
 
@@ -660,7 +680,6 @@
 
     // 1 January 2027, 12:00 AM in India Standard Time (IST).
     const UNLOCK_AT = Date.parse('2027-01-01T00:00:00+05:30');
-
     const selected = new Set();
 
     // PAGE 1: Update the countdown and enable the button at the unlock time.
@@ -822,6 +841,317 @@
     updateUnlockState();
     window.setInterval(updateUnlockState, 1000);
   </script>
+
+  <script>
+    (() => {
+
+      const canvas = document.createElement("canvas");
+      canvas.id = "fireworksCanvas";
+      document.body.appendChild(canvas);
+
+      const ctx = canvas.getContext("2d");
+
+      let rockets = [];
+      let particles = [];
+
+      let nextLaunch = 0;
+      let lastFrame = 0;
+
+      const FPS_INTERVAL = 1000 / 30;
+      const MAX_PARTICLES = 280;
+
+
+      // Canvas setup
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      resizeCanvas();
+
+      window.addEventListener("resize", resizeCanvas);
+
+
+      // Pick mostly red colours, with occasional gold and white
+      function getFireworkColor() {
+        const chance = Math.random();
+
+        if (chance < 0.80) {
+          return {
+            hue: Math.random() * 12,
+            saturation: 100,
+            lightness: 60 + Math.random() * 20
+          };
+        }
+
+        if (chance < 0.92) {
+          return {
+            hue: 38 + Math.random() * 15,
+            saturation: 100,
+            lightness: 70
+          };
+        }
+
+        return {
+          hue: 0,
+          saturation: 0,
+          lightness: 100
+        };
+      }
+
+
+      // Launch a rocket from the bottom
+      function launchRocket() {
+
+        if (rockets.length >= 2) return;
+
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+
+        let x;
+
+        // 85% fireworks on the sides, 15% occasionally near the centre
+        if (Math.random() < 0.85) {
+
+          if (Math.random() < 0.5) {
+            // Left side
+            x = width * (0.04 + Math.random() * 0.20);
+          } else {
+            // Right side
+            x = width * (0.76 + Math.random() * 0.20);
+          }
+
+        } else {
+          // Occasional centre fireworks
+          x = width * (0.38 + Math.random() * 0.24);
+        }
+
+        rockets.push({
+          x: x,
+          y: height + 10,
+
+          vx: (Math.random() - 0.5) * 0.7,
+          vy: -(6 + Math.random() * 2),
+
+          targetY: height * (0.15 + Math.random() * 0.35),
+
+          trail: [],
+          color: getFireworkColor()
+        });
+      }
+
+
+      // Explode the rocket into sparkling particles
+      function createExplosion(x, y, color) {
+
+        const count = window.innerWidth < 600 ? 55 : 70;
+
+        for (let i = 0; i < count; i++) {
+
+          if (particles.length >= MAX_PARTICLES) break;
+
+          const angle =
+            (Math.PI * 2 * i / count) +
+            (Math.random() - 0.5) * 0.08;
+
+          const speed = 1.8 + Math.random() * 4.2;
+
+          const particleColor = getFireworkColor();
+
+          // Main explosion colour is mostly red
+          if (Math.random() < 0.65) {
+            particleColor.hue = color.hue;
+            particleColor.saturation = 100;
+          }
+
+          particles.push({
+
+            x,
+            y,
+
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+
+            life: 48 + Math.random() * 35,
+            maxLife: 83,
+
+            radius: 0.8 + Math.random() * 1.5,
+
+            color: particleColor,
+
+            previousX: x,
+            previousY: y,
+
+            twinkle: Math.random() > 0.65
+          });
+        }
+      }
+
+
+      // Draw ascending rocket trails
+      function drawRockets() {
+
+        for (let i = rockets.length - 1; i >= 0; i--) {
+
+          const r = rockets[i];
+
+          r.trail.push({ x: r.x, y: r.y });
+
+          if (r.trail.length > 9) {
+            r.trail.shift();
+          }
+
+          r.x += r.vx;
+          r.y += r.vy;
+
+          r.vy += 0.035;
+
+          // Draw glowing rocket trail
+          for (let j = 1; j < r.trail.length; j++) {
+
+            const a = j / r.trail.length;
+
+            ctx.beginPath();
+            ctx.moveTo(r.trail[j - 1].x, r.trail[j - 1].y);
+            ctx.lineTo(r.trail[j].x, r.trail[j].y);
+
+            ctx.strokeStyle =
+              `rgba(255, ${Math.floor(30 + a * 100)}, ${Math.floor(30 + a * 100)}, ${a})`;
+
+            ctx.lineWidth = 1.5 + a;
+            ctx.stroke();
+          }
+
+          // Bright rocket head
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
+
+          ctx.fillStyle = "#fff2dd";
+          ctx.fill();
+
+          // Explode at target height
+          if (r.y <= r.targetY || r.vy >= 0) {
+
+            createExplosion(r.x, r.y, r.color);
+
+            rockets.splice(i, 1);
+          }
+        }
+      }
+
+
+      // Draw the explosion sparks and their fading trails
+      function drawParticles() {
+
+        ctx.globalCompositeOperation = "lighter";
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+
+          const p = particles[i];
+
+          p.previousX = p.x;
+          p.previousY = p.y;
+
+          p.x += p.vx;
+          p.y += p.vy;
+
+          // Air resistance and gravity
+          p.vx *= 0.984;
+          p.vy *= 0.984;
+          p.vy += 0.045;
+
+          p.life--;
+
+          const fade = Math.max(0, p.life / p.maxLife);
+
+          const twinkle = p.twinkle
+            ? 0.55 + Math.random() * 0.45
+            : 1;
+
+          const alpha = fade * twinkle;
+
+          const c = p.color;
+
+          const colour =
+            `hsla(${c.hue}, ${c.saturation}%, ${c.lightness}%, ${alpha})`;
+
+          // Sparkling streak
+          ctx.beginPath();
+
+          ctx.moveTo(p.previousX, p.previousY);
+          ctx.lineTo(p.x, p.y);
+
+          ctx.strokeStyle = colour;
+          ctx.lineWidth = p.radius;
+          ctx.stroke();
+
+          // Bright spark at the end of each trail
+          ctx.beginPath();
+
+          ctx.arc(p.x, p.y, p.radius * 0.8, 0, Math.PI * 2);
+
+          ctx.fillStyle = colour;
+          ctx.fill();
+
+          // Remove expired sparks
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+          }
+        }
+
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+
+      // Main animation
+      function animate(timestamp) {
+
+        requestAnimationFrame(animate);
+
+        // Limit rendering to 30 FPS
+        if (timestamp - lastFrame < FPS_INTERVAL) return;
+
+        lastFrame = timestamp;
+
+        ctx.clearRect(
+          0,
+          0,
+          window.innerWidth,
+          window.innerHeight
+        );
+
+        // Launch fireworks at intervals
+        if (timestamp >= nextLaunch) {
+
+          launchRocket();
+
+          nextLaunch =
+            timestamp + 1500 + Math.random() * 700;
+        }
+
+        drawRockets();
+        drawParticles();
+      }
+
+
+      // Pause animation when another tab is active
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          lastFrame = 0;
+        }
+      });
+
+      // Start automatically
+      requestAnimationFrame(animate);
+
+    })();
+  </script>
+
+
 </body>
 
 </html>
